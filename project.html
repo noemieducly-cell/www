@@ -32,6 +32,16 @@
       overflow: hidden;
     }
 
+    /* Telephone : ecran noir plein, media principal entier et centre.
+       Option par projet (mobileCrop: true) : recadre pour remplir l'ecran. */
+    @media (max-width: 768px) {
+      .video-player-page:not(.mobile-crop) video,
+      .video-player-page:not(.mobile-crop) .hero-slide,
+      .video-player-page:not(.mobile-crop) .hero-slide img { object-fit: contain; }
+      .mobile-crop-right video, .mobile-crop-right .hero-slide,
+      .mobile-crop-right .hero-slide img { object-position: right center; }
+    }
+
     /* ── Description section ── */
     .project-desc {
       background: #fff;
@@ -505,6 +515,8 @@
       if (ogUrl) ogUrl.content = canonicalUrl;
       document.querySelector('meta[name="description"]').content = projectData.client + ' — ' + projectData.title + '. ' + (projectData.description || '').split('\n')[0] + ' | Noemie Ducly';
       playerDirector.textContent = projectData.client;
+      if (projectData.mobileCrop) document.getElementById('player-page').classList.add('mobile-crop');
+      if (projectData.mobileCrop === 'right') document.getElementById('player-page').classList.add('mobile-crop-right');
       playerProject.textContent = projectData.title;
 
       if (projectData.vimeoUrl) {
