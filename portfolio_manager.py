@@ -67,7 +67,7 @@ DANGER  = "#ff453a"
 
 TAGS_DEFAULT = [
     "Creative Direction", "CGI",
-    "Photography", "Motion Design", "Film",
+    "Motion Design", "Film",
 ]
 
 
