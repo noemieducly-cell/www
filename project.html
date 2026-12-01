@@ -83,27 +83,41 @@
     }
 
     /* ── WIP grid ── */
+    /* Chaque source garde son ratio d'origine, sans recadrage :
+       horizontale -> seule sur toute la largeur (.wip-full)
+       verticale   -> en duo sur la largeur (une colonne chacune)
+       verticale restee seule -> centree sur une demi-largeur (.wip-single) */
     .wip-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
+      align-items: start;
       gap: 0;
     }
 
     .wip-grid-item {
-      aspect-ratio: 4 / 3;
       overflow: hidden;
-      background: #e8e8e8;
     }
 
     .wip-grid-item.wip-full {
       grid-column: 1 / -1;
-      aspect-ratio: 21 / 9;
     }
 
-    .wip-grid-item img {
+    .wip-grid-item.wip-single {
+      grid-column: 1 / -1;
+      width: 50%;
+      justify-self: center;
+    }
+
+    /* Telephone : chaque verticale sur sa propre ligne, pleine largeur */
+    @media (max-width: 768px) {
+      .wip-grid { grid-template-columns: 1fr; }
+      .wip-grid-item.wip-single { width: 100%; }
+    }
+
+    .wip-grid-item img,
+    .wip-grid-item video {
       width: 100%;
-      height: 100%;
-      object-fit: cover;
+      height: auto;
       display: block;
     }
 
@@ -161,7 +175,6 @@
     .wip-grid-item picture {
       display: block;
       width: 100%;
-      height: 100%;
     }
 
     /* ── WIP loop column ── */
@@ -285,9 +298,6 @@
         gap: 32px;
         padding: 48px 20px 60px;
       }
-      .wip-grid {
-        grid-template-columns: 1fr;
-      }
       .project-nav .project-nav-prev,
       .project-nav .project-nav-next {
         font-size: 0 !important;
@@ -385,6 +395,46 @@
     document.write('<script src="data.js?v=' + Date.now() + '"><\/script>');
   </script>
   <script>
+    // ── Mise en page des WIPs selon leur ratio d'origine ──
+    // On attend les dimensions reelles de chaque source, puis : une horizontale
+    // occupe toute la largeur, deux verticales se partagent une ligne. Une
+    // verticale est rapprochee de la verticale suivante pour former un duo ;
+    // s'il n'y en a plus, elle reste seule, centree sur une demi-largeur.
+    function wipSize(cell) {
+      const media = cell.querySelector('video, img');
+      return new Promise(resolve => {
+        const done = () => resolve(media.tagName === 'VIDEO'
+          ? [media.videoWidth, media.videoHeight]
+          : [media.naturalWidth, media.naturalHeight]);
+        if (media.tagName === 'VIDEO') {
+          if (media.readyState >= 1) return done();
+          media.addEventListener('loadedmetadata', done, { once: true });
+        } else {
+          if (media.complete && media.naturalWidth) return done();
+          media.addEventListener('load', done, { once: true });
+        }
+        media.addEventListener('error', () => resolve([1, 0]), { once: true });
+        setTimeout(() => resolve([1, 0]), 8000); // par defaut : horizontale
+      });
+    }
+
+    async function layoutWips(grid, cells) {
+      const sizes = await Promise.all(cells.map(wipSize));
+      const vertical = cells.map((_, i) => sizes[i][1] > sizes[i][0]);
+      const order = [], used = new Set();
+      cells.forEach((cell, i) => {
+        if (used.has(i)) return;
+        used.add(i);
+        if (!vertical[i]) { cell.classList.add('wip-full'); order.push(cell); return; }
+        const j = cells.findIndex((_, k) => k > i && !used.has(k) && vertical[k]);
+        if (j === -1) { cell.classList.add('wip-single'); order.push(cell); return; }
+        used.add(j);
+        order.push(cell, cells[j]);
+      });
+      order.forEach(c => grid.appendChild(c));
+      document.dispatchEvent(new Event('wips-laid-out'));
+    }
+
     function imgHtml(src, cls, alt) {
       const isImg = /\.(jpg|jpeg|png)$/i.test(src);
       if (!isImg) return `<img${cls ? ` class="${cls}"` : ''} src="${src}" alt="${alt || ''}">`;
@@ -509,28 +559,6 @@
       }
       } // end else (not vimeo)
 
-      // Custom WIP ratio
-      if (projectData.wipRatio) {
-        const style = document.createElement('style');
-        let css = `.wip-grid-item { aspect-ratio: ${projectData.wipRatio} !important; }`;
-        if (projectData.wipVideoRatio) {
-          css += ` .wip-grid-item.wip-full { aspect-ratio: ${projectData.wipVideoRatio} !important; grid-column: auto; }`;
-        }
-        style.textContent = css;
-        document.head.appendChild(style);
-      }
-
-      // Full-height images (no cropping) — for print/book pages
-      if (projectData.wipContain) {
-        const style = document.createElement('style');
-        style.textContent = `
-          .wip-grid-item { aspect-ratio: auto !important; overflow: visible !important; background: transparent !important; }
-          .wip-grid-item picture { height: auto !important; }
-          .wip-grid-item img { height: auto !important; width: 100% !important; object-fit: contain !important; }
-        `;
-        document.head.appendChild(style);
-      }
-
       // Description
       document.getElementById('desc-meta').innerHTML = `
         <div class="project-desc-meta-item">
@@ -546,22 +574,20 @@
 
       // WIP grid
       const wipGrid = document.getElementById('wip-grid');
-      let wips = projectData.wips || [];
-      if (projectData.wipShuffle) {
-        const wipSeed = (projectData.slug || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
-        wips = seededShuffle(wips, wipSeed);
-      }
+      // Ordre aleatoire, different a chaque chargement, pour tous les projets
+      const wips = seededShuffle(projectData.wips || [], Date.now());
       if (wips.length > 0) {
-        wips.forEach(src => {
+        const cells = wips.map(src => {
           const cell = document.createElement('div');
           cell.className = 'wip-grid-item';
           const isVideo = /\.(mp4|webm|mov)$/i.test(src);
-          if (isVideo && !projectData.wipRatio) cell.classList.add('wip-full');
           cell.innerHTML = isVideo
-            ? `<video src="${src}" autoplay muted loop playsinline style="width:100%;height:100%;object-fit:cover;display:block;"></video>`
+            ? `<video src="${src}" autoplay muted loop playsinline preload="metadata"></video>`
             : imgHtml(src, '', 'WIP');
           wipGrid.appendChild(cell);
+          return cell;
         });
+        layoutWips(wipGrid, cells);
       } else {
         // Aucun WIP pour ce projet : on masque la grille. Elle affichait six
         // cases grises « WIP » qui donnaient une page inachevee.
@@ -737,16 +763,17 @@
       setLightboxSrc(lightboxImages[lightboxIndex]);
     }
 
-    // Collect WIP image cells and add click listeners
-    document.querySelectorAll('.wip-grid-item').forEach(cell => {
-      const img = cell.querySelector('img');
-      if (!img) return;
-      const src = img.src;
-      const idx = lightboxImages.length;
-      lightboxImages.push(src);
-      cell.style.cursor = 'zoom-in';
-      cell.addEventListener('click', () => openLightbox(idx));
-    });
+    // Collect WIP image cells (in display order, once laid out) and add click listeners
+    document.addEventListener('wips-laid-out', () => {
+      document.querySelectorAll('.wip-grid-item').forEach(cell => {
+        const img = cell.querySelector('img');
+        if (!img) return;
+        const idx = lightboxImages.length;
+        lightboxImages.push(img.currentSrc || img.src);
+        cell.style.cursor = 'zoom-in';
+        cell.addEventListener('click', () => openLightbox(idx));
+      });
+    }, { once: true });
 
     document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
     document.getElementById('lightbox-prev').addEventListener('click', () => lightboxStep(-1));

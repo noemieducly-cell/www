@@ -67,10 +67,10 @@
     const grid = document.getElementById('works-grid');
 
     // Random selection on each load — any project can appear, capped at 10 (4 + 4 + 2 centered)
-    // Van Rysel, Asap Rocky (SWAT TEAM) et Off The Room 2 sont volontairement exclus de
-    // cette grille (ils restent visibles sur la page Work).
+    // Les projets marques `homepage: false` dans data.js (case « Afficher sur
+    // la page d'accueil » du portfolio manager) restent visibles sur la page Work.
     const shuffled = seededShuffle(
-      FEATURED_PROJECTS.filter(p => p.slug !== 'rcr-g2' && p.slug !== 'swat-team' && p.slug !== 'off-the-room-2'),
+      FEATURED_PROJECTS.filter(p => p.homepage !== false),
       Date.now()
     ).slice(0, 10);
 

@@ -154,6 +154,8 @@ def build_js_entry(p: dict) -> str:
     desc = (p.get("description", "")
             .replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n"))
     parts.append(f'description: "{desc}"')
+    if p.get("homepage") is False:
+        parts.append("homepage: false")
     if p.get("wips"):
         parts.append("wips: [" + ", ".join(f'"{w}"' for w in p["wips"]) + "]")
     return "{ " + ", ".join(parts) + " }"
@@ -391,6 +393,7 @@ def parse_project(obj_text: str) -> dict:
         'tags':        _js_arr(obj_text, 'tags'),
         'videos':      _js_arr(obj_text, 'videos'),
         'wips':        _js_arr(obj_text, 'wips'),
+        'homepage':    not re.search(r'\bhomepage\s*:\s*false', obj_text),
     }
 
 
@@ -419,9 +422,50 @@ def update_project_in_data_js(original_slug: str, updated: dict):
         i += 1
     if end is None:
         raise ValueError("Impossible de délimiter l'objet projet.")
+    # On garde tels quels les champs que le manager ne gère pas (slides,
+    # categories...) : sans ça, modifier un projet les effaçait.
+    extras = [raw for key, raw in _split_top_level_fields(text[brace:end + 1])
+              if key not in MANAGED_KEYS]
+    entry = build_js_entry(updated)
+    if extras:
+        entry = entry[:-2] + ", " + ", ".join(extras) + " }"
     DATA_FILE.write_text(
-        text[:brace] + build_js_entry(updated) + text[end + 1:],
+        text[:brace] + entry + text[end + 1:],
         encoding="utf-8")
+
+
+# Champs écrits par build_js_entry : tout autre champ est conservé à l'édition.
+MANAGED_KEYS = {"client", "title", "slug", "tags", "role", "image", "video",
+                "videos", "vimeoUrl", "year", "description", "wips",
+                "homepage"}
+
+
+def _split_top_level_fields(obj: str) -> list[tuple[str, str]]:
+    """Découpe un objet JS `{ a: 1, b: [..] }` en [(clé, "clé: valeur"), ...]
+    en respectant chaînes, tableaux et objets imbriqués."""
+    body = obj.strip()[1:-1]
+    fields, depth, quote, start, i = [], 0, None, 0, 0
+    while i <= len(body):
+        ch = body[i] if i < len(body) else ","
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "[{(":
+            depth += 1
+        elif ch in "]})":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            raw = body[start:i].strip()
+            m = re.match(r'["\']?([A-Za-z_$][\w$]*)["\']?\s*:', raw)
+            if m:
+                fields.append((m.group(1), raw))
+            start = i + 1
+        i += 1
+    return fields
 
 
 def delete_project_from_data_js(slug: str):
@@ -713,6 +757,10 @@ class App(ctk.CTk):
         self.var_vimeo = ctk.StringVar()
         self._ent(scroll, self.var_vimeo)
 
+        self.var_homepage = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(scroll, text="Afficher sur la page d'accueil",
+                        variable=self.var_homepage).pack(anchor="w", padx=14, pady=(10, 0))
+
         self._lbl(scroll, "Fichiers WIP  (WIP/)  — sélection multiple, optionnel")
         self.var_wip_lbl = ctk.StringVar(value="Aucun fichier sélectionné")
         self._file_row(scroll, self.var_wip_lbl, self._pick_wips, "Choisir les WIPs")
@@ -803,6 +851,7 @@ class App(ctk.CTk):
         self.e_var_year.set(project.get("year", ""))
         self.e_var_role.set(project.get("role", ""))
         self.e_var_vimeo.set(project.get("vimeo_url") or "")
+        self.e_var_homepage.set(project.get("homepage", True))
         self.e_txt_desc.delete("1.0", "end")
         self.e_txt_desc.insert("1.0", project.get("description", ""))
 
@@ -899,6 +948,10 @@ class App(ctk.CTk):
         self._lbl(parent, "URL Vimeo")
         self.e_var_vimeo = ctk.StringVar()
         self._ent(parent, self.e_var_vimeo)
+
+        self.e_var_homepage = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(parent, text="Afficher sur la page d'accueil",
+                        variable=self.e_var_homepage).pack(anchor="w", padx=14, pady=(10, 0))
 
         self._lbl(parent, "Fichiers WIP")
         ctk.CTkButton(parent, text="+ Ajouter des WIPs", height=32,
@@ -1050,6 +1103,7 @@ class App(ctk.CTk):
                 "videos": video_paths,
                 "vimeo_url": vimeo or None,
                 "year": year, "description": desc, "wips": wip_paths,
+                "homepage": self.var_homepage.get(),
             })
             messagebox.showinfo("Projet ajouté !", f'"{title}" a été ajouté à data.js.')
             self._reset_new()
@@ -1068,6 +1122,7 @@ class App(ctk.CTk):
         self.var_vid_lbl.set("Aucun fichier sélectionné")
         self.var_wip_lbl.set("Aucun fichier sélectionné")
         self.var_no_wip.set(False)
+        self.var_homepage.set(True)
         self._image_file  = None
         self._video_files = []
         self.wip_files    = []
@@ -1221,6 +1276,7 @@ class App(ctk.CTk):
                 "videos": video_paths,
                 "vimeo_url": vimeo or None,
                 "year": year, "description": desc, "wips": wip_paths,
+                "homepage": self.e_var_homepage.get(),
             })
             self.e_current_slug = slug
             self._reload_proj_list()
