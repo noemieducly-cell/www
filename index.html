@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    // Sur telephone, la page d'accueil est la page Work
+    if (window.matchMedia('(max-width: 768px)').matches) location.replace('/work');
+  </script>
   <title>Noemie Ducly — Creative Director & CGI Artist</title>
   <meta name="description" content="Portfolio of Noemie Ducly, Paris-based creative director and VFX artist. Exploring photography, video and graphic design." />
   <meta property="og:type" content="website" />

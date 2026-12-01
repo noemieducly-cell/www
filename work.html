@@ -137,18 +137,11 @@
       }
       .work-filter-bar::-webkit-scrollbar { display: none; }
 
-      .work-page-grid {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 32px 16px;
-        padding: 20px;
-      }
-    }
-
-    @media (max-width: 480px) {
+      /* Telephone : une preview par ligne, pleine largeur, sans marge */
       .work-page-grid {
         grid-template-columns: 1fr;
-        gap: 24px;
-        padding: 16px;
+        gap: 32px;
+        padding: 12px 0 20px;
       }
     }
   </style>
