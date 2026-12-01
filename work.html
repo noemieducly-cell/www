@@ -212,6 +212,7 @@
         // Re-append in new order
         shuffled.forEach(el => { el.style.display = ''; grid.appendChild(el); });
         nonMatching.forEach(el => { el.style.display = 'none'; grid.appendChild(el); });
+        notMuglerFirstOnMobile();
       });
     });
 
@@ -227,6 +228,7 @@
       const item = document.createElement('div');
       item.className = 'work-page-item';
       item.dataset.tags = (p.tags || []).join(',');
+      item.dataset.slug = p.slug;
       item.innerHTML = `
         <a href="/project/${p.slug}" class="work-page-thumb" style="${!p.image ? 'background:#000;' : ''}">
           ${p.image ? imgHtml(p.image, 'work-page-img', p.title) : ''}
@@ -251,6 +253,18 @@
     // Apply initial "All" seed order on load
     const allItemsInit = Array.from(document.querySelectorAll('.work-page-item'));
     seededShuffle(allItemsInit, strSeed('All')).forEach(el => grid.appendChild(el));
+    notMuglerFirstOnMobile();
+
+    // Sur telephone, Mugler (Les Exceptions) ne doit pas etre le premier projet :
+    // s'il l'est, on le place juste apres le projet visible suivant.
+    function notMuglerFirstOnMobile() {
+      if (!window.matchMedia('(max-width: 768px)').matches) return;
+      const visible = [...grid.querySelectorAll('.work-page-item')]
+        .filter(el => el.style.display !== 'none');
+      if (visible.length > 1 && visible[0].dataset.slug === 'les-exceptions') {
+        visible[1].after(visible[0]);
+      }
+    }
 
     // Show all items immediately
     document.querySelectorAll('.work-page-item').forEach(el => el.classList.add('visible'));

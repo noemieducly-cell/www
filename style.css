@@ -1170,6 +1170,11 @@ button {
     display: list-item;
   }
 
+  /* Telephone : pas de lien Work dans le menu (l'accueil est deja la page Work) */
+  .nav-links li:has(> a[href="/work"]) {
+    display: none;
+  }
+
   .directors-row {
     grid-template-columns: repeat(2, 1fr);
   }

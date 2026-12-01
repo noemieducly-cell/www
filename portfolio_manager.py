@@ -32,6 +32,8 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tiff", ".bmp"}
 SITE_DIR   = Path(__file__).parent
 ASSETS_DIR = SITE_DIR / "assets" / "projects"
 DATA_FILE  = SITE_DIR / "data.js"
+SITEMAP_FILE = SITE_DIR / "sitemap.xml"
+SITE_URL   = "https://noemieducly.com"
 TAGS_FILE  = SITE_DIR / "tags.json"
 GITIGNORE_FILE = SITE_DIR / ".gitignore"
 
@@ -334,8 +336,8 @@ def untrack_files(paths: list) -> int:
 
 # ── data.js parser ────────────────────────────────────────────────────────────
 
-def _extract_project_texts(text: str) -> list[str]:
-    m = re.search(r'const FEATURED_PROJECTS\s*=\s*\[', text)
+def _extract_project_texts(text: str, array: str = "FEATURED_PROJECTS") -> list[str]:
+    m = re.search(rf'const {array}\s*=\s*\[', text)
     if not m:
         return []
     i, depth, start, objects = m.end(), 0, None, []
@@ -400,6 +402,125 @@ def parse_project(obj_text: str) -> dict:
 def load_all_projects() -> list[dict]:
     text = DATA_FILE.read_text(encoding="utf-8")
     return [parse_project(o) for o in _extract_project_texts(text)]
+
+
+# ── Archive ───────────────────────────────────────────────────────────────────
+# Les projets archivés sont déplacés dans ARCHIVED_PROJECTS (data.js). Le site
+# ne lit que FEATURED_PROJECTS : un projet archivé disparaît donc partout
+# (accueil, Work, pages projet) mais reste intact et restaurable.
+
+ARCHIVE_ARRAY = "ARCHIVED_PROJECTS"
+
+
+def load_archived_projects() -> list[dict]:
+    text = DATA_FILE.read_text(encoding="utf-8")
+    return [parse_project(o) for o in _extract_project_texts(text, ARCHIVE_ARRAY)]
+
+
+def _array_span(text: str, array: str):
+    """(début, fin) du contenu de `const <array> = [ ... ]` (fin = index du ']')."""
+    m = re.search(rf'const {array}\s*=\s*\[', text)
+    if not m:
+        return None
+    i, depth, quote = m.end(), 0, None
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            if depth == 0:
+                return m.end(), i
+            depth -= 1
+        i += 1
+    return None
+
+
+def _ensure_archive_array(text: str) -> str:
+    if _array_span(text, ARCHIVE_ARRAY):
+        return text
+    _, end = _array_span(text, "FEATURED_PROJECTS")
+    close = end + 1
+    if text[close:close + 1] == ";":
+        close += 1
+    return (text[:close]
+            + "\n\n// Projets retirés du site (gérés par le portfolio manager)\n"
+            + f"const {ARCHIVE_ARRAY} = [\n];" + text[close:])
+
+
+def _find_object_in(text: str, array: str, slug: str):
+    """(début, fin incluse) de l'objet projet `slug` dans le tableau `array`."""
+    span = _array_span(text, array)
+    if not span:
+        return None
+    start, stop = span
+    m = re.search(rf'\bslug\s*:\s*"{re.escape(slug)}"', text[start:stop])
+    if not m:
+        return None
+    brace = text.rfind("{", start, start + m.start())
+    depth, i = 0, brace
+    while i < stop:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return brace, i
+        i += 1
+    return None
+
+
+def move_project(slug: str, src: str, dst: str):
+    text = _ensure_archive_array(DATA_FILE.read_text(encoding="utf-8"))
+    found = _find_object_in(text, src, slug)
+    if not found:
+        raise ValueError(f'Projet "{slug}" introuvable dans {src}.')
+    a, b = found
+    obj = text[a:b + 1]
+    before, after = text[:a], text[b + 1:]
+    if after.lstrip().startswith(","):
+        after = after.lstrip()[1:]
+    else:
+        before = re.sub(r",\s*$", "", before)
+    text = before.rstrip() + "\n" + after.lstrip("\r\n ")
+    start, _ = _array_span(text, dst)
+    text = text[:start] + "\n  " + obj + "," + text[start:]
+    DATA_FILE.write_text(text, encoding="utf-8")
+
+
+def _sitemap_set(slug: str, present: bool):
+    if not SITEMAP_FILE.exists():
+        return
+    xml = SITEMAP_FILE.read_text(encoding="utf-8")
+    loc = f"{SITE_URL}/project/{slug}</loc>"
+    lines = xml.splitlines(keepends=True)
+    has = any(loc in l for l in lines)
+    if not present and has:
+        lines = [l for l in lines if loc not in l]
+    elif present and not has:
+        new = (f"  <url><loc>{SITE_URL}/project/{slug}</loc><changefreq>monthly"
+               f"</changefreq><priority>0.8</priority></url>\n")
+        idx = max(i for i, l in enumerate(lines) if "</url>" in l) + 1
+        lines.insert(idx, new)
+    else:
+        return
+    SITEMAP_FILE.write_text("".join(lines), encoding="utf-8")
+
+
+def archive_project(slug: str):
+    move_project(slug, "FEATURED_PROJECTS", ARCHIVE_ARRAY)
+    _sitemap_set(slug, False)
+
+
+def restore_project(slug: str):
+    move_project(slug, ARCHIVE_ARRAY, "FEATURED_PROJECTS")
+    _sitemap_set(slug, True)
 
 
 def update_project_in_data_js(original_slug: str, updated: dict):
@@ -834,6 +955,44 @@ class App(ctk.CTk):
                 text_color="gray50", font=ctk.CTkFont(size=14),
                 command=lambda s=slug, pr=p: self._delete_project(s, pr["title"])
             ).pack(side="right")
+            ctk.CTkButton(
+                row, text="📦", width=32, height=50, corner_radius=6,
+                fg_color="transparent", hover_color="gray25",
+                text_color="gray50", font=ctk.CTkFont(size=14),
+                command=lambda s=slug, pr=p: self._archive_project(s, pr["title"])
+            ).pack(side="right")
+            self._proj_btns[slug] = btn
+
+        # ── Archive : projets retirés du site ──
+        try:
+            archived = load_archived_projects()
+        except Exception:
+            archived = []
+        ctk.CTkLabel(self.e_list_frame, text=f"Archive ({len(archived)})",
+                     font=ctk.CTkFont(size=12, weight="bold"),
+                     text_color="gray60").pack(anchor="w", padx=8, pady=(14, 2))
+        if not archived:
+            ctk.CTkLabel(self.e_list_frame, text="Aucun projet archivé",
+                         text_color="gray45", font=ctk.CTkFont(size=11)).pack(
+                anchor="w", padx=10)
+        for p in archived:
+            slug  = p["slug"]
+            label = f"{p['client']}\n{p['title']}" if p["client"] else p["title"]
+            row   = ctk.CTkFrame(self.e_list_frame, fg_color="transparent")
+            row.pack(fill="x", padx=4, pady=2)
+            btn = ctk.CTkButton(
+                row, text=label, anchor="w",
+                height=50, corner_radius=6,
+                fg_color="transparent", hover_color="gray25",
+                text_color="gray50", font=ctk.CTkFont(size=11),
+                command=lambda s=slug, pr=p: self._load_edit(s, pr))
+            btn.pack(side="left", fill="x", expand=True)
+            ctk.CTkButton(
+                row, text="↩", width=32, height=50, corner_radius=6,
+                fg_color="transparent", hover_color="#1a4a2a",
+                text_color="gray60", font=ctk.CTkFont(size=16),
+                command=lambda s=slug, pr=p: self._restore_project(s, pr["title"])
+            ).pack(side="right")
             self._proj_btns[slug] = btn
 
     def _load_edit(self, slug: str, project: dict):
@@ -1193,6 +1352,30 @@ class App(ctk.CTk):
             self._e_eff_wips.remove(p)
         self._set_wips_prev(self.e_prev_wips_frame, self._e_eff_wips,
                             on_remove=self._e_remove_wip)
+
+    def _archive_project(self, slug: str, title: str):
+        if not messagebox.askyesno("Archiver le projet",
+                f'Retirer "{title}" du site ?\n\n'
+                "Il passe dans l'Archive : plus visible sur l'accueil, la page "
+                "Work ni sa page projet. Rien n'est supprimé, tu peux le "
+                "restaurer à tout moment."):
+            return
+        try:
+            archive_project(slug)
+            self._reload_proj_list()
+            messagebox.showinfo("Archivé", f'"{title}" a été retiré du site.\n'
+                                "Publie pour mettre le site en ligne à jour.")
+        except Exception as e:
+            messagebox.showerror("Erreur", str(e))
+
+    def _restore_project(self, slug: str, title: str):
+        try:
+            restore_project(slug)
+            self._reload_proj_list()
+            messagebox.showinfo("Restauré", f'"{title}" est de nouveau sur le site.\n'
+                                "Publie pour mettre le site en ligne à jour.")
+        except Exception as e:
+            messagebox.showerror("Erreur", str(e))
 
     def _delete_project(self, slug: str, title: str):
         if not messagebox.askyesno("Confirmer la suppression",

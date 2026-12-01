@@ -488,6 +488,10 @@
       if (currentIndex !== -1) projectData = FEATURED_PROJECTS[currentIndex];
     }
 
+    // Projet archive ou inexistant : on renvoie vers la page Work plutot que
+    // d'afficher une page vide.
+    if (!projectData) location.replace('/work');
+
     if (projectData) {
       document.title = projectData.title + ' | Noemie Ducly';
       // Une adresse canonique par projet (pas de balise fixe dans <head> :
