@@ -108,6 +108,14 @@
       justify-self: center;
     }
 
+    /* Duo : meme ratio (moyenne des deux) pour une hauteur identique */
+    @media (min-width: 769px) {
+      .wip-grid-item.wip-duo { aspect-ratio: var(--duo-ratio); }
+      .wip-grid-item.wip-duo picture,
+      .wip-grid-item.wip-duo img,
+      .wip-grid-item.wip-duo video { height: 100%; object-fit: cover; }
+    }
+
     /* Telephone : chaque verticale sur sa propre ligne, pleine largeur */
     @media (max-width: 768px) {
       .wip-grid { grid-template-columns: 1fr; }
@@ -429,6 +437,13 @@
         const j = cells.findIndex((_, k) => k > i && !used.has(k) && vertical[k]);
         if (j === -1) { cell.classList.add('wip-single'); order.push(cell); return; }
         used.add(j);
+        // Duo : les deux prennent le ratio moyen des deux sources, pour avoir
+        // la meme hauteur (pas de blanc) en recadrant chacune le moins possible
+        const r = (sizes[i][0] / sizes[i][1] + sizes[j][0] / sizes[j][1]) / 2;
+        [cell, cells[j]].forEach(c => {
+          c.classList.add('wip-duo');
+          c.style.setProperty('--duo-ratio', r);
+        });
         order.push(cell, cells[j]);
       });
       order.forEach(c => grid.appendChild(c));
