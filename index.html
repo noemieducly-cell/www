@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="home">
 
   <!-- HEADER -->
   <header class="site-header">
@@ -31,20 +31,6 @@
     </nav>
     <button class="nav-contact" onclick="navigator.clipboard.writeText('noemie.ducly@gmail.com').then(()=>{this.textContent='Copied !';setTimeout(()=>this.textContent='noemie.ducly@gmail.com',1500)})">noemie.ducly@gmail.com</button>
   </header>
-
-  <!-- HERO -->
-  <section class="hero">
-    <!-- One persistent <video> per clip, all preloaded once. Only the active one plays. -->
-    <div class="hero-videos" id="hero-videos"></div>
-    <div class="hero-content">
-      <div>
-        <h2 class="hero-title">
-          <a href="/project/to-make-metal" id="hero-link">To Make &mdash; Graduation project</a>
-        </h2>
-      </div>
-      <div class="hero-dots" id="hero-dots"></div>
-    </div>
-  </section>
 
   <!-- PROJECT GALLERY -->
   <section class="works-section">
@@ -73,144 +59,14 @@
       return a;
     }
 
-    // ── Hero slideshow ──
-    // One <video> per clip, all created & preloaded once. We never call load()
-    // again during playback — switching is just pause/play + opacity, so no jank
-    // and no white cut. Each clip restarts from 0 when it becomes visible.
-    // Sur telephone le hero est entierement supprime : aucune <video> n'est
-    // creee, donc aucun decodeur n'est mobilise. Une regle CSS ne suffirait
-    // pas — les elements existeraient toujours et Safari leur allouerait des
-    // ressources, ce qui est precisement ce qui saturait iOS.
-    const estMobile = window.matchMedia('(max-width: 768px)').matches;
-
-    const heroProjects = estMobile ? [] : seededShuffle(
-      FEATURED_PROJECTS.filter(p => p.video && !p.slides && p.slug !== 'off-the-room-2' && p.slug !== 'chicken-shop-date'),
-      Date.now()
-    ).slice(0, 5);
-
-    const heroLink      = document.getElementById('hero-link');
-    const heroDirector  = document.getElementById('hero-director');
-    const dotsContainer = document.getElementById('hero-dots');
-    const videosWrap    = document.getElementById('hero-videos');
-
-    let heroIndex = 0;
-    let heroTimer = null;
-    const seen    = new Set();
-    const SLIDE_MS = 6000; // ms each slide is shown
-
-    // Create one persistent <video> per project.
-    // Safari only autoplays inline video when `muted` / `playsinline` are present
-    // as REAL attributes (the JS properties alone are not enough), so we set both.
-    // Crucially we DON'T load all clips at once: Safari throttles simultaneous
-    // media loads and then none of them finish. We load lazily — only the current
-    // clip eagerly, and pre-load the next one just before it's needed.
-    const heroVideos = heroProjects.map((p, i) => {
-      const v = document.createElement('video');
-      v.className    = 'hero-video';
-      v.muted        = true;
-      v.defaultMuted = true;
-      v.loop         = true;
-      v.playsInline  = true;
-      v.setAttribute('muted', '');
-      v.setAttribute('loop', '');
-      v.setAttribute('playsinline', '');
-      v.setAttribute('webkit-playsinline', '');
-      v.preload = i === 0 ? 'auto' : 'none'; // only the first buffers up front
-      v.src = p.video;
-      v.style.opacity = i === 0 ? '1' : '0';
-      videosWrap.appendChild(v);
-      return v;
-    });
-
-    // Tell a clip to start buffering (only once)
-    function ensureLoaded(v) {
-      if (v.preload !== 'auto') {
-        v.preload = 'auto';
-        v.load();
-      }
-    }
-
-    // Robustly start a clip from the beginning — Safari often isn't ready on the
-    // first play() call, so retry once the element signals it can play.
-    function activate(v) {
-      ensureLoaded(v);
-      const start = () => {
-        try { v.currentTime = 0; } catch (e) {}
-        v.play().catch(() => {});
-      };
-      if (v.readyState >= 2) {        // HAVE_CURRENT_DATA or better
-        start();
-      } else {
-        v.addEventListener('canplay', start, { once: true });
-      }
-    }
-
-    // Build dots
-    heroProjects.forEach((_, i) => {
-      const dot = document.createElement('div');
-      dot.className = 'hero-dot';
-      dot.innerHTML = '<span class="hero-dot-fill"></span>';
-      dot.addEventListener('click', () => goTo(i));
-      dotsContainer.appendChild(dot);
-    });
-
-    // Update dot progress indicators
-    function syncDots(index) {
-      if (index === 0) seen.clear();
-      seen.add(index);
-      document.querySelectorAll('.hero-dot').forEach((d, i) => {
-        d.classList.remove('active');
-        const fill = d.querySelector('.hero-dot-fill');
-        fill.style.animation = 'none';
-        fill.offsetHeight; // force reflow to restart animation
-        fill.style.animation = '';
-        if (i === index)      d.classList.add('active');
-        else if (seen.has(i)) fill.style.width = '100%';
-        else                  fill.style.width = '0%';
-      });
-    }
-
-    function goTo(index) {
-      heroIndex = index;
-      const p = heroProjects[index];
-
-      // Update link & title
-      heroLink.href        = '/project/' + p.slug;
-      heroLink.textContent = p.client + ' — ' + p.title;
-      if (heroDirector) heroDirector.textContent = 'Noemie Ducly';
-
-      // Show the active video (from the start), pause & hide the rest
-      heroVideos.forEach((v, i) => {
-        if (i === index) {
-          v.style.opacity = '1';
-          activate(v);
-        } else {
-          v.pause();
-          v.style.opacity = '0';
-        }
-      });
-
-      // Pre-buffer the NEXT clip so it's ready (but never more than ~2 at once)
-      ensureLoaded(heroVideos[(index + 1) % heroVideos.length]);
-
-      syncDots(index);
-
-      // Reset auto-advance timer
-      clearInterval(heroTimer);
-      heroTimer = setInterval(() => goTo((heroIndex + 1) % heroProjects.length), SLIDE_MS);
-    }
-
-    // Start — rien a demarrer sur telephone, la liste est vide
-    if (heroProjects.length) goTo(0);
-
     // ── Works grid ──
     const grid = document.getElementById('works-grid');
 
-    // Random selection on each load — any project can appear, capped at 10
-    // Van Rysel est volontairement exclu de cette grille (il reste visible
-    // dans le carrousel du hero et sur la page Work).
+    // Random selection on each load — any project can appear, capped at 10 (4 + 4 + 2 centered)
+    // Van Rysel, Asap Rocky (SWAT TEAM) et Off The Room 2 sont volontairement exclus de
+    // cette grille (ils restent visibles sur la page Work).
     const shuffled = seededShuffle(
-      FEATURED_PROJECTS.filter(p => p.slug !== 'rcr-g2'),
+      FEATURED_PROJECTS.filter(p => p.slug !== 'rcr-g2' && p.slug !== 'swat-team' && p.slug !== 'off-the-room-2'),
       Date.now()
     ).slice(0, 10);
 
