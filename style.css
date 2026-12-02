@@ -1289,18 +1289,19 @@ body.home .works-more {
   margin-top: auto;
   padding-top: 140px;
 }
-/* 4 vignettes max par ligne : la grille ne peut pas etre plus large que 4 vignettes + 3 espaces */
+/* 5 vignettes par ligne, 2 lignes (10 projets) */
 @media (min-width: 1025px) {
+  body.home .works-section { padding-left: 32px; padding-right: 32px; }
   body.home .works-grid {
-    --thumb-w: min(calc((100vw - 2 * clamp(20px, 8vw, 160px) - 210px) / 4 - 4px), calc((100vh - 580px) / 2.1));
+    --thumb-max: calc((100vh - 460px) * 0.89);
     width: 100%;
-    max-width: calc(4 * var(--thumb-w) + 210px);
+    max-width: calc(5 * var(--thumb-max) + 160px);
     margin: 0 auto;
-    row-gap: 40px;
+    row-gap: 32px; column-gap: 40px;
   }
   body.home .work-item {
-    flex: 0 0 var(--thumb-w);
-    max-width: var(--thumb-w);
+    flex: 0 0 calc((100% - 160px) / 5 - 0.5px);
+    max-width: calc((100% - 160px) / 5 - 0.5px);
   }
 }
 /* Grille centree verticalement entre le header et "See more" */
