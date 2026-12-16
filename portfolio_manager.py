@@ -162,6 +162,8 @@ def build_js_entry(p: dict) -> str:
         parts.append("homepage: false")
     if p.get("mobileCrop"):
         parts.append('mobileCrop: "right"' if p["mobileCrop"] == "right" else "mobileCrop: true")
+    if p.get("desktopContain"):
+        parts.append("desktopContain: true")
     if p.get("wips"):
         parts.append("wips: [" + ", ".join(f'"{w}"' for w in p["wips"]) + "]")
     return "{ " + ", ".join(parts) + " }"
@@ -401,6 +403,7 @@ def parse_project(obj_text: str) -> dict:
         'slides':      _js_arr(obj_text, 'slides'),
         'wips':        _js_arr(obj_text, 'wips'),
         'homepage':    not re.search(r'\bhomepage\s*:\s*false', obj_text),
+        'desktopContain': bool(re.search(r'\bdesktopContain\s*:\s*true', obj_text)),
         'mobileCrop':  ("right" if re.search(r'\bmobileCrop\s*:\s*"right"', obj_text)
                         else bool(re.search(r'\bmobileCrop\s*:\s*true', obj_text))),
     }
@@ -565,7 +568,7 @@ def update_project_in_data_js(original_slug: str, updated: dict):
 # Champs écrits par build_js_entry : tout autre champ est conservé à l'édition.
 MANAGED_KEYS = {"client", "title", "slug", "tags", "role", "image", "video",
                 "videos", "vimeoUrl", "year", "description", "wips",
-                "homepage", "mobileCrop", "slides"}
+                "homepage", "mobileCrop", "slides", "desktopContain"}
 
 
 def _split_top_level_fields(obj: str) -> list[tuple[str, str]]:
@@ -896,6 +899,9 @@ class App(ctk.CTk):
         self._lbl(scroll, "Téléphone : média principal")
         ctk.CTkSegmentedButton(scroll, values=["Cadre noir (média entier)", "Recadré plein écran", "Recadré, calé à droite"],
                                variable=self.var_mobilecrop).pack(anchor="w", padx=14, pady=(2, 0))
+        self.var_contain = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(scroll, text="Ordinateur : média principal entier (bandes noires, sans recadrage)",
+                        variable=self.var_contain).pack(anchor="w", padx=14, pady=(8, 0))
 
         self._lbl(scroll, "Fichiers WIP  (WIP/)  — sélection multiple, optionnel")
         self.var_wip_lbl = ctk.StringVar(value="Aucun fichier sélectionné")
@@ -1027,6 +1033,7 @@ class App(ctk.CTk):
         self.e_var_role.set(project.get("role", ""))
         self.e_var_vimeo.set(project.get("vimeo_url") or "")
         self.e_var_homepage.set(project.get("homepage", True))
+        self.e_var_contain.set(project.get("desktopContain", False))
         self.e_var_mobilecrop.set({True: "Recadré plein écran", "right": "Recadré, calé à droite"}.get(project.get("mobileCrop"), "Cadre noir (média entier)"))
         self.e_txt_desc.delete("1.0", "end")
         self.e_txt_desc.insert("1.0", project.get("description", ""))
@@ -1139,6 +1146,9 @@ class App(ctk.CTk):
         self._lbl(parent, "Téléphone : média principal")
         ctk.CTkSegmentedButton(parent, values=["Cadre noir (média entier)", "Recadré plein écran", "Recadré, calé à droite"],
                                variable=self.e_var_mobilecrop).pack(anchor="w", padx=14, pady=(2, 0))
+        self.e_var_contain = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(parent, text="Ordinateur : média principal entier (bandes noires, sans recadrage)",
+                        variable=self.e_var_contain).pack(anchor="w", padx=14, pady=(8, 0))
 
         self._lbl(parent, "Fichiers WIP")
         ctk.CTkButton(parent, text="+ Ajouter des WIPs", height=32,
@@ -1311,6 +1321,7 @@ class App(ctk.CTk):
                 "vimeo_url": vimeo or None,
                 "year": year, "description": desc, "wips": wip_paths,
                 "homepage": self.var_homepage.get(),
+                "desktopContain": self.var_contain.get(),
                 "mobileCrop": {"Recadré plein écran": True, "Recadré, calé à droite": "right"}.get(self.var_mobilecrop.get(), False),
             })
             messagebox.showinfo("Projet ajouté !", f'"{title}" a été ajouté à data.js.')
@@ -1331,6 +1342,7 @@ class App(ctk.CTk):
         self.var_wip_lbl.set("Aucun fichier sélectionné")
         self.var_no_wip.set(False)
         self.var_homepage.set(True)
+        self.var_contain.set(False)
         self.var_mobilecrop.set("Cadre noir (média entier)")
         self._image_file  = None
         self._video_files = []
@@ -1530,6 +1542,7 @@ class App(ctk.CTk):
                 "vimeo_url": vimeo or None,
                 "year": year, "description": desc, "wips": wip_paths,
                 "homepage": self.e_var_homepage.get(),
+                "desktopContain": self.e_var_contain.get(),
                 "mobileCrop": {"Recadré plein écran": True, "Recadré, calé à droite": "right"}.get(self.e_var_mobilecrop.get(), False),
             })
             self.e_current_slug = slug

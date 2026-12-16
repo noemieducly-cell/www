@@ -42,6 +42,14 @@
       .mobile-crop-right .hero-slide img { object-position: 75% center; }
     }
 
+    /* Ordinateur : media principal carre affiche entier, bandes noires
+       sur les cotes au lieu d'un recadrage (classe posee en JS). */
+    @media (min-width: 769px) {
+      .hero-contain video,
+      .hero-contain .hero-slide,
+      .hero-contain .hero-slide img { object-fit: contain; }
+    }
+
     /* ── Description section ── */
     .project-desc {
       background: #fff;
@@ -438,7 +446,8 @@
 
     async function layoutWips(grid, cells) {
       const sizes = await Promise.all(cells.map(wipSize));
-      const vertical = cells.map((_, i) => sizes[i][1] > sizes[i][0]);
+      // Les carres (ratio ~1) vont aussi deux par ligne, comme les verticales
+      const vertical = cells.map((_, i) => sizes[i][1] > 0 && sizes[i][0] <= sizes[i][1] * 1.1);
       const order = [], used = new Set();
       cells.forEach((cell, i) => {
         if (used.has(i)) return;
@@ -458,6 +467,12 @@
       });
       order.forEach(c => grid.appendChild(c));
       document.dispatchEvent(new Event('wips-laid-out'));
+    }
+
+    // Media principal carre : on le garde entier (bandes noires) sur ordinateur
+    function markSquareHero(w, h) {
+      if (w && h && Math.abs(w / h - 1) < 0.1)
+        document.getElementById('player-page').classList.add('hero-contain');
     }
 
     function imgHtml(src, cls, alt) {
@@ -515,6 +530,7 @@
       if (ogUrl) ogUrl.content = canonicalUrl;
       document.querySelector('meta[name="description"]').content = projectData.client + ' — ' + projectData.title + '. ' + (projectData.description || '').split('\n')[0] + ' | Noemie Ducly';
       playerDirector.textContent = projectData.client;
+      if (projectData.desktopContain) document.getElementById('player-page').classList.add('hero-contain');
       if (projectData.mobileCrop) document.getElementById('player-page').classList.add('mobile-crop');
       if (projectData.mobileCrop === 'right') document.getElementById('player-page').classList.add('mobile-crop-right');
       playerProject.textContent = projectData.title;
@@ -563,6 +579,9 @@
             slideshowEl.appendChild(el);
           });
           document.getElementById('player-page').appendChild(slideshowEl);
+          const firstImg = slideshowEl.querySelector('img');
+          const checkSquare = () => markSquareHero(firstImg.naturalWidth, firstImg.naturalHeight);
+          firstImg.complete ? checkSquare() : firstImg.addEventListener('load', checkSquare, { once: true });
           if (slides.length > 1) {
             let slideIndex = 0;
             setInterval(() => {
@@ -577,6 +596,7 @@
       const videoSrcs = (projectData.videos && projectData.videos.length > 1) ? projectData.videos : null;
       let playlistIndex = 0;
       video.querySelector('source').src = projectData.video;
+      video.addEventListener('loadedmetadata', () => markSquareHero(video.videoWidth, video.videoHeight), { once: true });
       video.load();
       video.play();
       if (videoSrcs) {
