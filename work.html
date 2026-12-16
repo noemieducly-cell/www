@@ -173,7 +173,7 @@
     <span>Paris — France</span>
   </footer>
 
-  <script src="data.js"></script>
+  <script src="data.js?v=20261216"></script>
   <script>
     // Seeded shuffle
     function seededShuffle(arr, seed) {
@@ -206,10 +206,8 @@
         });
         const nonMatching = allItems.filter(item => !matching.includes(item));
 
-        const shuffled = seededShuffle(matching, strSeed(filter));
-
-        // Re-append in new order
-        shuffled.forEach(el => { el.style.display = ''; grid.appendChild(el); });
+        // Ordre de data.js (reglable dans le portfolio manager)
+        matching.forEach(el => { el.style.display = ''; grid.appendChild(el); });
         nonMatching.forEach(el => { el.style.display = 'none'; grid.appendChild(el); });
         notMuglerFirstOnMobile();
       });
@@ -249,9 +247,7 @@
       grid.appendChild(item);
     });
 
-    // Apply initial "All" seed order on load
-    const allItemsInit = Array.from(document.querySelectorAll('.work-page-item'));
-    seededShuffle(allItemsInit, strSeed('All')).forEach(el => grid.appendChild(el));
+    // Ordre d'affichage = ordre de FEATURED_PROJECTS dans data.js
     notMuglerFirstOnMobile();
 
     // Sur telephone, Mugler (Les Exceptions) ne doit pas etre le premier projet :

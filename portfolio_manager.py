@@ -486,6 +486,18 @@ def _find_object_in(text: str, array: str, slug: str):
     return None
 
 
+def reorder_projects(slugs: list):
+    """Réécrit FEATURED_PROJECTS dans l'ordre donné (ordre de la page Work)."""
+    text = DATA_FILE.read_text(encoding="utf-8")
+    objs = _extract_project_texts(text, "FEATURED_PROJECTS")
+    by_slug = {parse_project(o)["slug"]: o for o in objs}
+    if sorted(by_slug) != sorted(slugs) or len(objs) != len(slugs):
+        raise ValueError("La liste des projets a changé : recharge l'onglet Ordre.")
+    start, end = _array_span(text, "FEATURED_PROJECTS")
+    body = "\n" + ",\n".join("  " + by_slug[sl] for sl in slugs) + "\n"
+    DATA_FILE.write_text(text[:start] + body + text[end:], encoding="utf-8")
+
+
 def move_project(slug: str, src: str, dst: str):
     text = _ensure_archive_array(DATA_FILE.read_text(encoding="utf-8"))
     found = _find_object_in(text, src, slug)
@@ -692,10 +704,12 @@ class App(ctk.CTk):
         tabs.pack(fill="both", expand=True, padx=16, pady=16)
         tabs.add("Nouveau projet")
         tabs.add("Modifier un projet")
+        tabs.add("Ordre des projets")
         tabs.add("Publier sur GitHub")
 
         self._build_new_tab(tabs.tab("Nouveau projet"))
         self._build_edit_tab(tabs.tab("Modifier un projet"))
+        self._build_order_tab(tabs.tab("Ordre des projets"))
         self._build_publish_tab(tabs.tab("Publier sur GitHub"))
 
     # ── UI helpers ────────────────────────────────────────────────────────────
@@ -1167,6 +1181,83 @@ class App(ctk.CTk):
         ctk.CTkButton(parent, text="  Sauvegarder  →", height=46,
                       font=ctk.CTkFont(size=14, weight="bold"),
                       command=self._submit_edit).pack(fill="x", padx=12, pady=20)
+
+    # ── Tab : Ordre des projets (grille visuelle, glisser-déposer) ────────────
+
+    ORDER_COLS = 4
+
+    def _build_order_tab(self, parent):
+        top = ctk.CTkFrame(parent, fg_color="transparent")
+        top.pack(fill="x", padx=12, pady=(8, 4))
+        ctk.CTkLabel(top, text="Glisse une vignette sur une autre pour la déplacer "
+                     "(ordre de la page Work, de gauche à droite puis ligne par ligne).",
+                     text_color="gray60", anchor="w").pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(top, text="Annuler", width=90, fg_color="transparent",
+                      border_width=1, border_color="gray40",
+                      command=self._order_reload).pack(side="right", padx=(6, 0))
+        ctk.CTkButton(top, text="Enregistrer l'ordre", width=160,
+                      command=self._order_save).pack(side="right")
+        self.order_grid = ctk.CTkScrollableFrame(parent, fg_color="gray14")
+        self.order_grid.pack(fill="both", expand=True, padx=12, pady=8)
+        for c in range(self.ORDER_COLS):
+            self.order_grid.columnconfigure(c, weight=1, uniform="ord")
+        self._order_thumbs: dict = {}
+        self._order_drag = None
+        self._order_reload()
+
+    def _order_reload(self):
+        self._order = [p for p in load_all_projects()]
+        self._order_render()
+
+    def _order_render(self):
+        for w in self.order_grid.winfo_children():
+            w.destroy()
+        self._order_cards = {}
+        for i, p in enumerate(self._order):
+            slug = p["slug"]
+            if slug not in self._order_thumbs:
+                self._order_thumbs[slug] = (_make_thumb(str(SITE_DIR / p["image"]), (220, 140))
+                                            if p.get("image") else None)
+            dragged = slug == self._order_drag
+            card = ctk.CTkFrame(self.order_grid, corner_radius=6,
+                                fg_color="#2f4f7f" if dragged else "gray20")
+            card.grid(row=i // self.ORDER_COLS, column=i % self.ORDER_COLS,
+                      padx=5, pady=5, sticky="nsew")
+            thumb = self._order_thumbs[slug]
+            ctk.CTkLabel(card, text="" if thumb else "(pas d'image)", image=thumb,
+                         height=140).pack(padx=6, pady=(6, 2))
+            ctk.CTkLabel(card, text=f"{i + 1}.  {p['client']} — {p['title']}",
+                         font=ctk.CTkFont(size=11), wraplength=210).pack(padx=6, pady=(0, 6))
+            card._slug = slug
+            self._order_cards[slug] = card
+            for w in [card] + list(card.winfo_children()):
+                w.bind("<ButtonPress-1>", lambda e, s=slug: self._order_press(s))
+                w.bind("<ButtonRelease-1>", self._order_release)
+                w.configure(cursor="fleur")
+
+    def _order_press(self, slug):
+        self._order_drag = slug
+        self._order_cards[slug].configure(fg_color="#2f4f7f")
+
+    def _order_release(self, event):
+        src = self._order_drag
+        self._order_drag = None
+        target = self.winfo_containing(event.x_root, event.y_root)
+        while target is not None and not hasattr(target, "_slug"):
+            target = target.master
+        if src and target is not None and target._slug != src:
+            slugs = [p["slug"] for p in self._order]
+            item = self._order.pop(slugs.index(src))
+            self._order.insert(slugs.index(target._slug), item)
+        self._order_render()
+
+    def _order_save(self):
+        try:
+            reorder_projects([p["slug"] for p in self._order])
+            self._reload_proj_list()
+            messagebox.showinfo("Ordre enregistré", "L'ordre de la page Work a été mis à jour dans data.js.")
+        except Exception as e:
+            messagebox.showerror("Erreur", str(e))
 
     # ── Tab : Publier sur GitHub ──────────────────────────────────────────────
 
