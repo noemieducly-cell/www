@@ -150,6 +150,8 @@ def build_js_entry(p: dict) -> str:
     parts.append(f'video: "{p["video"]}"' if p.get("video") else "video: null")
     if p.get("videos") and len(p["videos"]) > 1:
         parts.append("videos: [" + ", ".join(f'"{v}"' for v in p["videos"]) + "]")
+    if p.get("slides"):
+        parts.append("slides: [" + ", ".join(f'"{v}"' for v in p["slides"]) + "]")
     if p.get("vimeo_url"):
         parts.append(f'vimeoUrl: "{js_escape(p["vimeo_url"])}"')
     parts.append(f'year: "{js_escape(p["year"])}"')
@@ -396,6 +398,7 @@ def parse_project(obj_text: str) -> dict:
         'description': _js_str(obj_text, 'description'),
         'tags':        _js_arr(obj_text, 'tags'),
         'videos':      _js_arr(obj_text, 'videos'),
+        'slides':      _js_arr(obj_text, 'slides'),
         'wips':        _js_arr(obj_text, 'wips'),
         'homepage':    not re.search(r'\bhomepage\s*:\s*false', obj_text),
         'mobileCrop':  ("right" if re.search(r'\bmobileCrop\s*:\s*"right"', obj_text)
@@ -562,7 +565,7 @@ def update_project_in_data_js(original_slug: str, updated: dict):
 # Champs écrits par build_js_entry : tout autre champ est conservé à l'édition.
 MANAGED_KEYS = {"client", "title", "slug", "tags", "role", "image", "video",
                 "videos", "vimeoUrl", "year", "description", "wips",
-                "homepage", "mobileCrop"}
+                "homepage", "mobileCrop", "slides"}
 
 
 def _split_top_level_fields(obj: str) -> list[tuple[str, str]]:
@@ -671,6 +674,7 @@ class App(ctk.CTk):
 
         self._image_file  = None
         self._video_files: list = []
+        self._slide_files: list = []
         self.wip_files:    list = []
         self.tag_vars: dict[str, ctk.BooleanVar] = {}
 
@@ -873,9 +877,12 @@ class App(ctk.CTk):
         self._file_row(scroll, self.var_img_lbl, self._pick_image, "Choisir une image")
         self.prev_img_lbl = self._prev_img_widget(scroll)
 
-        self._lbl(scroll, "Vidéos  (VIDEO/)  — sélection multiple, optionnel")
+        self._lbl(scroll, "Encart principal de la page projet")
+        self.var_main_mode = ctk.StringVar(value="Vidéo")
+        ctk.CTkSegmentedButton(scroll, values=["Vidéo", "Photos (diaporama)"], variable=self.var_main_mode,
+                               command=self._on_main_mode).pack(anchor="w", padx=14, pady=(2, 4))
         self.var_vid_lbl = ctk.StringVar(value="Aucun fichier sélectionné")
-        self._file_row(scroll, self.var_vid_lbl, self._pick_videos, "Choisir les vidéos")
+        self._file_row(scroll, self.var_vid_lbl, self._pick_main_media, "Choisir les fichiers")
         self.prev_vid_lbl = self._prev_img_widget(scroll)
 
         self._lbl(scroll, "URL Vimeo — optionnel")
@@ -1009,6 +1016,7 @@ class App(ctk.CTk):
         self.e_current_slug  = slug
         self._e_eff_image  = None
         self._e_eff_videos = []
+        self._e_eff_slides = []
         self._e_eff_wips   = []
 
         self.e_var_client.set(project.get("client", ""))
@@ -1034,6 +1042,9 @@ class App(ctk.CTk):
         existing_vids = (project.get("videos")
                          or ([project["video"]] if project.get("video") else []))
         self._e_eff_videos = list(existing_vids)
+        self._e_eff_slides = list(project.get("slides") or [])
+        self.e_var_main_mode.set("Photos (diaporama)" if self._e_eff_slides and not existing_vids
+                                 else "Vidéo")
         self._refresh_e_vid_list()
 
         wips = project.get("wips", [])
@@ -1105,12 +1116,16 @@ class App(ctk.CTk):
                       command=self._e_pick_image).pack(side="right")
         self.e_prev_img_lbl = self._prev_img_widget(parent)
 
-        self._lbl(parent, "Vidéos — sélection multiple")
+        self._lbl(parent, "Encart principal de la page projet")
+        self.e_var_main_mode = ctk.StringVar(value="Vidéo")
+        ctk.CTkSegmentedButton(parent, values=["Vidéo", "Photos (diaporama)"], variable=self.e_var_main_mode,
+                               command=lambda *_: self._refresh_e_vid_list()).pack(
+            anchor="w", padx=14, pady=(2, 4))
         self.e_vid_list_frame = ctk.CTkFrame(parent, fg_color="gray17", corner_radius=8)
         self.e_vid_list_frame.pack(fill="x", padx=12, pady=(0, 4))
         ctk.CTkLabel(self.e_vid_list_frame, text="Aucune vidéo",
                      text_color="gray45", font=ctk.CTkFont(size=11)).pack(pady=8)
-        ctk.CTkButton(parent, text="+ Ajouter des vidéos", height=32,
+        ctk.CTkButton(parent, text="+ Ajouter des fichiers", height=32,
                       command=self._e_pick_videos).pack(fill="x", padx=12, pady=(0, 8))
 
         self._lbl(parent, "URL Vimeo")
@@ -1216,14 +1231,29 @@ class App(ctk.CTk):
             self.var_img_lbl.set(Path(f).name)
             self._set_img_prev(self.prev_img_lbl, f)
 
-    def _pick_videos(self):
-        files = filedialog.askopenfilenames(
-            filetypes=[("Vidéos", "*.mp4 *.mov *.webm")])
-        if files:
+    def _on_main_mode(self, *_):
+        # Changer de mode vide la sélection : on n'écrit qu'un des deux types.
+        self._video_files = []
+        self._slide_files = []
+        self.var_vid_lbl.set("Aucun fichier sélectionné")
+        self.prev_vid_lbl.configure(image=None, text="Aucune prévisualisation")
+
+    def _pick_main_media(self):
+        photos = self.var_main_mode.get() != "Vidéo"
+        files = filedialog.askopenfilenames(filetypes=(
+            [("Images", "*.png *.jpg *.jpeg *.webp")] if photos
+            else [("Vidéos", "*.mp4 *.mov *.webm")]))
+        if not files:
+            return
+        if photos:
+            self._slide_files = list(files)
+            self._set_img_prev(self.prev_vid_lbl, files[0])
+        else:
             self._video_files = list(files)
-            self.var_vid_lbl.set(Path(files[0]).name if len(files) == 1
-                                 else f"{len(files)} vidéo(s) sélectionnée(s)")
             self._set_vid_prev(self.prev_vid_lbl, files[0])
+        kind = "photo(s)" if photos else "vidéo(s)"
+        self.var_vid_lbl.set(Path(files[0]).name if len(files) == 1
+                             else f"{len(files)} {kind} sélectionnée(s)")
 
     def _pick_wips(self):
         files = filedialog.askopenfilenames(
@@ -1261,8 +1291,12 @@ class App(ctk.CTk):
             project_dir = ASSETS_DIR / folder
             preview = copy_files([self._image_file], project_dir / "PREVIEW",
                                  to_webp=to_webp, quality=quality)
+            photos = self.var_main_mode.get() != "Vidéo"
             video_paths = (copy_files(self._video_files, project_dir / "VIDEO")
-                           if self._video_files else [])
+                           if self._video_files and not photos else [])
+            slide_paths = (copy_files(self._slide_files, project_dir / "SLIDES",
+                                      to_webp=to_webp, quality=quality)
+                           if self._slide_files and photos else [])
             wip_paths = [] if self.var_no_wip.get() else (
                 copy_files(self.wip_files, project_dir / "WIP",
                            to_webp=to_webp, quality=quality)
@@ -1273,6 +1307,7 @@ class App(ctk.CTk):
                 "image": preview[0] if preview else "",
                 "video": video_paths[0] if video_paths else None,
                 "videos": video_paths,
+                "slides": slide_paths,
                 "vimeo_url": vimeo or None,
                 "year": year, "description": desc, "wips": wip_paths,
                 "homepage": self.var_homepage.get(),
@@ -1300,6 +1335,8 @@ class App(ctk.CTk):
         self._image_file  = None
         self._video_files = []
         self.wip_files    = []
+        self._slide_files = []
+        self.var_main_mode.set("Vidéo")
         for lbl in [self.prev_img_lbl, self.prev_vid_lbl]:
             lbl.configure(image=None, text="Aucune prévisualisation")
         self._set_wips_prev(self.prev_wips_frame, [])
@@ -1314,13 +1351,20 @@ class App(ctk.CTk):
             self.e_var_img_lbl.set(Path(f).name)
             self._set_img_prev(self.e_prev_img_lbl, f)
 
+    def _e_main_list(self) -> list:
+        return (self._e_eff_slides if self.e_var_main_mode.get() != "Vidéo"
+                else self._e_eff_videos)
+
     def _e_pick_videos(self):
-        files = filedialog.askopenfilenames(
-            filetypes=[("Vidéos", "*.mp4 *.mov *.webm")])
+        photos = self.e_var_main_mode.get() != "Vidéo"
+        files = filedialog.askopenfilenames(filetypes=(
+            [("Images", "*.png *.jpg *.jpeg *.webp")] if photos
+            else [("Vidéos", "*.mp4 *.mov *.webm")]))
         if files:
+            lst = self._e_main_list()
             for f in files:
-                if f not in self._e_eff_videos:
-                    self._e_eff_videos.append(f)
+                if f not in lst:
+                    lst.append(f)
             self._refresh_e_vid_list()
 
     def _e_pick_wips(self):
@@ -1341,11 +1385,12 @@ class App(ctk.CTk):
     def _refresh_e_vid_list(self):
         for w in self.e_vid_list_frame.winfo_children():
             w.destroy()
-        if not self._e_eff_videos:
-            ctk.CTkLabel(self.e_vid_list_frame, text="Aucune vidéo",
+        if not self._e_main_list():
+            ctk.CTkLabel(self.e_vid_list_frame,
+                         text="Aucune photo" if self.e_var_main_mode.get() != "Vidéo" else "Aucune vidéo",
                          text_color="gray45", font=ctk.CTkFont(size=11)).pack(pady=8)
             return
-        for p in self._e_eff_videos:
+        for p in self._e_main_list():
             name = Path(p.replace("%20", " ")).name
             row = ctk.CTkFrame(self.e_vid_list_frame, fg_color="transparent")
             row.pack(fill="x", padx=8, pady=2)
@@ -1358,8 +1403,9 @@ class App(ctk.CTk):
                           command=lambda _p=p: self._e_remove_video(_p)).pack(side="right")
 
     def _e_remove_video(self, p: str):
-        if p in self._e_eff_videos:
-            self._e_eff_videos.remove(p)
+        lst = self._e_main_list()
+        if p in lst:
+            lst.remove(p)
         self._refresh_e_vid_list()
 
     def _e_remove_wip(self, p: str):
@@ -1449,12 +1495,20 @@ class App(ctk.CTk):
                 image_path = self._e_eff_image or ""
 
             # Vidéos : copie nouveaux fichiers, conserve les existants
-            video_paths = []
-            for p in self._e_eff_videos:
+            # Encart : on n'écrit que le type choisi (vidéos OU photos)
+            photos = self.e_var_main_mode.get() != "Vidéo"
+            video_paths, slide_paths = [], []
+            for p in ([] if photos else self._e_eff_videos):
                 if Path(p).is_absolute():
                     video_paths.extend(copy_files([p], project_dir / "VIDEO"))
                 else:
                     video_paths.append(p)
+            for p in (self._e_eff_slides if photos else []):
+                if Path(p).is_absolute():
+                    slide_paths.extend(copy_files([p], project_dir / "SLIDES",
+                                                  to_webp=to_webp, quality=quality))
+                else:
+                    slide_paths.append(p)
 
             # WIPs : idem
             wip_paths = []
@@ -1472,6 +1526,7 @@ class App(ctk.CTk):
                 "image": image_path,
                 "video": video_paths[0] if video_paths else None,
                 "videos": video_paths,
+                "slides": slide_paths,
                 "vimeo_url": vimeo or None,
                 "year": year, "description": desc, "wips": wip_paths,
                 "homepage": self.e_var_homepage.get(),
