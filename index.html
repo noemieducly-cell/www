@@ -3,10 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script>
-    // Sur telephone, la page d'accueil est la page Work
-    if (window.matchMedia('(max-width: 768px)').matches) location.replace('/work');
-  </script>
   <title>Noemie Ducly — Creative Director & CGI Artist</title>
   <meta name="description" content="Portfolio of Noemie Ducly, Paris-based creative director and VFX artist. Exploring photography, video and graphic design." />
   <meta property="og:type" content="website" />
@@ -69,10 +65,17 @@
     // Random selection on each load — any project can appear, capped at 10 (4 + 4 + 2 centered)
     // Les projets marques `homepage: false` dans data.js (case « Afficher sur
     // la page d'accueil » du portfolio manager) restent visibles sur la page Work.
-    const shuffled = seededShuffle(
-      FEATURED_PROJECTS.filter(p => p.homepage !== false),
-      Date.now()
-    ).slice(0, 10);
+    // Sur telephone : tous les projets, un par ligne, comme la page Work.
+    // (Pas de redirection vers /work : Google indexe la version mobile, une
+    // redirection lui ferait referencer /work a la place de l'accueil.)
+    const isPhone = window.matchMedia('(max-width: 768px)').matches;
+    const shuffled = isPhone
+      ? seededShuffle(FEATURED_PROJECTS, Date.now())
+      : seededShuffle(FEATURED_PROJECTS.filter(p => p.homepage !== false), Date.now()).slice(0, 10);
+    // Mugler (Les Exceptions) jamais en premier sur telephone
+    if (isPhone && shuffled.length > 1 && shuffled[0].slug === 'les-exceptions') {
+      [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+    }
 
     function imgHtml(src, cls, alt) {
       const webp = src.replace(/\.(jpg|jpeg|png)$/i, '.webp');

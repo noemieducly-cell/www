@@ -1318,3 +1318,11 @@ body.home .works-more {
 body.home .works-more {
   padding-top: 40px;
 }
+
+/* Telephone : l'accueil affiche tous les projets, pleine largeur, un par ligne */
+@media (max-width: 768px) {
+  body.home .works-section { padding: var(--nav-h) 0 20px; }
+  body.home .works-grid { gap: 32px 0; }
+  body.home .work-item { flex: 0 0 100%; max-width: 100%; }
+  body.home .works-more { display: none; }
+}
