@@ -70,7 +70,10 @@
     // redirection lui ferait referencer /work a la place de l'accueil.)
     const isPhone = window.matchMedia('(max-width: 768px)').matches;
     const shuffled = isPhone
-      ? seededShuffle(FEATURED_PROJECTS, Date.now())
+      // Projets hors page d'accueil (homepage: false) : toujours en bas de la grille,
+      // ou absents si homepagePhone: false
+      ? [...seededShuffle(FEATURED_PROJECTS.filter(p => p.homepage !== false), Date.now()),
+         ...FEATURED_PROJECTS.filter(p => p.homepage === false && p.homepagePhone !== false)]
       : seededShuffle(FEATURED_PROJECTS.filter(p => p.homepage !== false), Date.now()).slice(0, 10);
     // Mugler (Les Exceptions) jamais en premier sur telephone
     if (isPhone && shuffled.length > 1 && shuffled[0].slug === 'les-exceptions') {
